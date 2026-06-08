@@ -1,0 +1,113 @@
+<h2 class="sr-only">벤포드의 법칙 탐색기: 여러 데이터셋의 맨 앞자리 숫자 분포를 벤포드 예측값과 비교하는 인터랙티브 차트</h2>
+<style>
+  .ds-btn{font-size:13px;padding:7px 14px;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);background:transparent;cursor:pointer;color:var(--color-text-primary);}
+  .ds-btn:hover{background:var(--color-background-secondary);}
+  .ds-btn.active{background:var(--color-background-info);color:var(--color-text-info);border-color:var(--color-border-info);}
+</style>
+
+<div style="padding:0.5rem 0 0;">
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:1rem;">
+    <button class="ds-btn active" data-key="pop"><i class="ti ti-users" aria-hidden="true" style="font-size:15px;vertical-align:-2px;margin-right:5px;"></i>국가 인구</button>
+    <button class="ds-btn" data-key="pow2"><i class="ti ti-math" aria-hidden="true" style="font-size:15px;vertical-align:-2px;margin-right:5px;"></i>2의 거듭제곱</button>
+    <button class="ds-btn" data-key="fib"><i class="ti ti-spiral" aria-hidden="true" style="font-size:15px;vertical-align:-2px;margin-right:5px;"></i>피보나치 수</button>
+    <button class="ds-btn" data-key="rand"><i class="ti ti-dice" aria-hidden="true" style="font-size:15px;vertical-align:-2px;margin-right:5px;"></i>균등 난수</button>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:1.25rem;">
+    <div style="background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:0.85rem 1rem;">
+      <div style="font-size:13px;color:var(--color-text-secondary);">데이터 개수</div>
+      <div style="font-size:24px;font-weight:500;" id="m-n">—</div>
+    </div>
+    <div style="background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:0.85rem 1rem;">
+      <div style="font-size:13px;color:var(--color-text-secondary);">1로 시작하는 비율</div>
+      <div style="font-size:24px;font-weight:500;" id="m-one">—</div>
+    </div>
+    <div style="background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:0.85rem 1rem;">
+      <div style="font-size:13px;color:var(--color-text-secondary);">벤포드 적합도</div>
+      <div style="font-size:24px;font-weight:500;" id="m-fit">—</div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:16px;margin-bottom:8px;font-size:12px;color:var(--color-text-secondary);">
+    <span style="display:flex;align-items:center;gap:5px;"><span style="width:11px;height:11px;border-radius:2px;background:#378ADD;"></span>실제 분포</span>
+    <span style="display:flex;align-items:center;gap:5px;"><span style="width:16px;height:0;border-top:2px dashed #BA7517;"></span><span style="width:8px;height:8px;border-radius:50%;background:#BA7517;display:inline-block;"></span>벤포드 예측</span>
+  </div>
+
+  <div style="position:relative;width:100%;height:300px;">
+    <canvas id="benfordChart" role="img" aria-label="맨 앞자리 숫자 1부터 9까지의 실제 출현 비율을 막대로, 벤포드 법칙 예측값을 점선으로 비교한 차트"></canvas>
+  </div>
+
+  <p style="font-size:14px;color:var(--color-text-secondary);line-height:1.7;margin:1rem 0 0;" id="insight"></p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+(function(){
+  var benford = [];
+  for(var d=1; d<=9; d++){ benford.push(Math.log10(1 + 1/d) * 100); }
+
+  function lead(n){ n = Math.abs(n); if(!isFinite(n) || n===0) return null; while(n>=10) n/=10; while(n<1) n*=10; return Math.floor(n); }
+  function distFromDigits(digits){
+    var c=[0,0,0,0,0,0,0,0,0];
+    digits.forEach(function(d){ if(d>=1 && d<=9) c[d-1]++; });
+    var N=digits.length;
+    return c.map(function(x){ return N? x/N*100 : 0; });
+  }
+
+  var pop=[1411,1428,339,277,240,223,216,172,144,128,123,126,117,112,98,102,89,85,83,71,67,64,58,60,67,54,55,51,52,47,45,45,48,48,45,36,38,41,37,36,35,34,36,34,33,34,34,30,28,30,28,28,26,26,22,23,23,19,20,19,19,20,18,18,22,18,17,17,18,18,16,14,14,13,13,12,12,12,12,11,11,11,10,11,10,10,10,10,9,9,9,9,10,10,10,7,6,7,7,7,7,5,6,6,6,5,5,5,5,5,4,4,4,4,3,3,3,3,3,3,3];
+
+  var pow2=[]; for(var n=1;n<=400;n++){ var f=(n*Math.log10(2))%1; pow2.push(Math.floor(Math.pow(10,f))); }
+
+  var fib=[]; var a=1n,b=1n; for(var i=0;i<240;i++){ fib.push(parseInt(a.toString()[0],10)); var t=a+b; a=b; b=t; }
+
+  var rand=[]; for(var r=0;r<900;r++){ rand.push(Math.floor(100 + Math.random()*900) ); }
+
+  var sets = {
+    pop:  { label:"국가 인구", digits: pop.map(lead),  note:"실제 세계 인구 데이터입니다. 작은 나라부터 거대한 나라까지 여러 자릿수에 걸쳐 분포하면 벤포드 법칙이 깔끔하게 나타납니다." },
+    pow2: { label:"2의 거듭제곱", digits: pow2,        note:"2, 4, 8, 16, 32 … 처럼 곱셈으로 커지는 수열도 벤포드를 따릅니다. 수가 자릿수를 넘어가는 속도가 로그적으로 일정하기 때문이에요." },
+    fib:  { label:"피보나치 수", digits: fib,          note:"1, 1, 2, 3, 5, 8, 13 … 황금비로 커지는 피보나치 수열의 맨 앞자리도 거의 완벽하게 벤포드를 따릅니다." },
+    rand: { label:"균등 난수", digits: rand.map(lead), note:"여기서 반전! 100~999 사이를 똑같은 확률로 뽑은 균등 난수는 벤포드를 따르지 않습니다. 맨 앞자리가 1~9 모두 약 11%로 평평하죠. 즉 벤포드는 '아무 무작위'가 아니라 여러 자릿수에 걸친 자연스러운 데이터에서만 나타납니다." }
+  };
+
+  var ctx = document.getElementById('benfordChart');
+  var chart = new Chart(ctx, {
+    type:'bar',
+    data:{ labels:['1','2','3','4','5','6','7','8','9'], datasets:[
+      { label:'실제 분포', data:sets.pop.digits.length?distFromDigits(sets.pop.digits):[], backgroundColor:'#378ADD', borderRadius:4, order:2 },
+      { label:'벤포드 예측', data:benford, type:'line', borderColor:'#BA7517', borderDash:[6,4], borderWidth:2, pointBackgroundColor:'#BA7517', pointRadius:4, fill:false, order:1 }
+    ]},
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:function(c){ return c.dataset.label+': '+c.parsed.y.toFixed(1)+'%'; } } } },
+      scales:{ y:{ beginAtZero:true, max:36, ticks:{ callback:function(v){return v+'%';} } }, x:{ title:{ display:true, text:'맨 앞자리 숫자' } } }
+    }
+  });
+
+  function fitLabel(actual){
+    var mad=0; for(var k=0;k<9;k++){ mad += Math.abs(actual[k]-benford[k]); } mad/=9;
+    if(mad < 1.2) return {t:'매우 잘 맞음', c:'var(--color-text-success)'};
+    if(mad < 3.0) return {t:'잘 맞음', c:'var(--color-text-success)'};
+    if(mad < 5.0) return {t:'어느 정도', c:'var(--color-text-warning)'};
+    return {t:'맞지 않음', c:'var(--color-text-danger)'};
+  }
+
+  function update(key){
+    var s=sets[key]; var actual=distFromDigits(s.digits);
+    chart.data.datasets[0].data=actual; chart.update();
+    document.getElementById('m-n').textContent = s.digits.length.toLocaleString('ko-KR');
+    document.getElementById('m-one').textContent = actual[0].toFixed(1)+'%';
+    var f=fitLabel(actual);
+    var fitEl=document.getElementById('m-fit'); fitEl.textContent=f.t; fitEl.style.color=f.c;
+    document.getElementById('insight').textContent = s.note;
+  }
+
+  document.querySelectorAll('.ds-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      document.querySelectorAll('.ds-btn').forEach(function(b){ b.classList.remove('active'); });
+      btn.classList.add('active');
+      update(btn.getAttribute('data-key'));
+    });
+  });
+
+  update('pop');
+})();
+</script>
